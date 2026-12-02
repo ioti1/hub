@@ -4704,6 +4704,27 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 </style>
 </head>
 <body>
+  <style>
+    #editGuide {position:fixed;inset:0;width:min(440px,calc(100vw - 40px));max-height:80vh;overflow:auto;margin:auto;padding:24px;border:1px solid #b3cad8;border-radius:8px;color:#213754;background:white}
+    #editGuide::backdrop {background:rgba(38,43,50,.63);backdrop-filter:grayscale(1) blur(2px)}
+    #editGuide h2 {color:#28469e;font:700 26px var(--font-display);margin:0 0 8px}
+    #editGuide p {margin:8px 0 20px;line-height:1.5}
+    #editGuide footer {display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+    #editGuideStart,#guideShortcut {background:#28469e;color:white;border-color:#28469e}
+    #guideShortcut {width:100%;margin:0 0 8px;min-height:38px}
+    .hub-settings {display:grid;gap:6px;padding:12px 0 16px;border-bottom:1px solid #c9dae4}
+    .hub-settings label {font-weight:600}
+    .hub-settings div {display:flex;gap:8px;flex-wrap:wrap}
+    .hub-settings input {flex:1 1 230px;min-width:0}
+    #workspaceActions .guided-action {opacity:1;background:#f2f7fa;color:#355171;border-color:#a9bccb;cursor:pointer}
+    #hubReturn {white-space:nowrap;color:#28469e}
+    #editGuideStart[hidden],#guideShortcut[hidden],#hubReturn[hidden] {display:none!important}
+  </style>
+  <dialog id="editGuide" aria-labelledby="editGuideTitle" aria-describedby="editGuideMessage">
+    <h2 id="editGuideTitle">Você está em modo consulta</h2>
+    <p id="editGuideMessage" role="status"></p>
+    <footer><button id="editGuideClose" type="button">Continuar consultando</button><button id="editGuideStart" type="button" autofocus>Começar a editar</button></footer>
+  </dialog>
 
   <div id="accessOverlay" class="access-overlay" role="dialog" aria-modal="true" aria-labelledby="accessTitle">
     <div class="access-card">
@@ -5042,6 +5063,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
           <div class="table-wrap"><table><thead><tr><th>Data e hora</th><th>Usuário</th><th>Ação</th><th>Detalhes</th></tr></thead><tbody id="auditBody"></tbody></table></div>
         </div>
         <div id="auditUsersView" role="tabpanel" aria-labelledby="auditUsersTab" hidden>
+          <form id="hubSettings" class="hub-settings">
+            <label for="hubPath">Destino do botão Voltar ao HUB</label>
+            <div><input id="hubPath" type="text" placeholder="Endereço do site ou caminho do arquivo HTML" autocomplete="off" spellcheck="false"><button id="hubSave" type="submit">Salvar destino</button></div>
+            <small id="hubFeedback" role="status"></small>
+          </form>
           <div class="admin-users-intro">
             <div><strong>Contas cadastradas</strong><span>Redefinições e mudanças de perfil ficam registradas na atividade.</span></div>
             <span id="adminUsersSummary" class="audit-summary"></span>
@@ -5057,6 +5083,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       <div class="workspace-tools-scroll">
         <h2 id="workspaceToolsTitle" class="workspace-tools-heading">Meu planejamento</h2>
         <div id="workspaceActions"></div>
+        <button id="guideShortcut" type="button" hidden>Como começar a editar</button>
         <button id="openDayOffDialogBtn" class="day-off-action" type="button">Marcar day-off</button>
         <div id="workspaceMessages"></div>
         <div id="bookingReceipt" role="status" hidden></div>
@@ -5491,6 +5518,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     $("workspaceMessages").appendChild($("workspaceNotification"));
     $("workspaceNavigation").appendChild(document.querySelector(".app-tabs"));
     ["sessionIdentityBadge", "sessionCountdown", "exitAccessBtn"].forEach((nodeId) => $("workspaceSessionActions").appendChild($(nodeId)));
+    $("exitAccessBtn").insertAdjacentHTML("beforebegin", '<button id="hubReturn" type="button" class="app-button app-button-exit" hidden>'+appIcon("caret-left")+'<span>Voltar ao HUB</span></button>');
+    $("workspaceActions").before($("guideShortcut"));
     ["baseConnectionBadge", "accessModeBadge", "enterEditModeLink"].forEach((nodeId) => $("workspaceConnection").appendChild($(nodeId)));
     $("workspaceDateControls").appendChild(document.querySelector(".calendar-month-nav"));
     $("workspaceDateControls").appendChild(document.querySelector(".app-year-control"));
@@ -5837,6 +5866,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     });
   }
   function showAccessOverlay(stage = "base", options = {}) {
+    if ($("editGuide").open) $("editGuide").close();
+    hubExitTarget="";
     resolveInlineDecision(false);
     resolveShortNotice(false);
     ["vacationDialog", "vacationConfirmDialog", "vacationSavedGuidanceDialog", "exitUnsavedDialog"].forEach(closeInlinePanel);
@@ -6558,8 +6589,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     setExitDialogBusy(false, "Ao sair sem salvar, as alterações desta sessão serão descartadas.");
     if (!dialog.open) openInlinePanel("exitUnsavedDialog");
   }
-  async function exitAndReleaseAccess() {
+  async function exitAndReleaseAccess(destination = "") {
     if (state.endingSession) return;
+    hubExitTarget = typeof destination==="string" ? destination : "";
     const leavingWithUnsavedChanges =
       state.accessMode === "edit" &&
       state.hasUnsavedChanges === true;
@@ -6571,6 +6603,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   }
   async function completeExitAndRelease({ saveBeforeExit = false, discardUnsaved = false } = {}) {
     if (state.endingSession) return;
+    const target=hubExitTarget;
 
     if (saveBeforeExit) {
       setExitDialogBusy(true, "Salvando as alterações no arquivo compartilhado…");
@@ -6626,6 +6659,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       setAccessStatus("Acesso liberado. Selecione novamente a base oficial para continuar.");
     }
     render();
+    if(target) window.location.assign(target);
   }
 
   function easter(year) {
@@ -6808,7 +6842,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     try {
       const existingHandle = await dirHandle.getFileHandle(name);
       existing = await readJsonFile(existingHandle);
-    } catch (_) {}
+    } catch (error) {
+      if(error?.name!=="NotFoundError"){state.lockFileHandle=null;state.sessionToken="";return false;}
+    }
     if (lockIsActive(existing) && !currentSessionOwnsLock(existing)) {
       // Modo consulta não possui token, não mantém handle e nunca bloqueia outro acesso.
       state.lockInfo = existing;
@@ -7090,6 +7126,93 @@ function canEdit(showMessage = true) {
   function modeIndicatorIcon(mode) {
     return appIcon(mode === "edit" ? "lock-simple-open" : mode === "read-only" ? "eye" : "hourglass");
   }
+  const guidedActions=["openVacationDialogBtn","openDayOffDialogBtn","saveBtn"];
+  let guideIntent="", guideBusy=false, guideError="";
+  let sharedConfig={}, hubSaving=false, hubExitTarget="";
+  function refreshEditGuide(){
+    const free=editModeIsAvailable(), busy=lockIsActive(state.lockInfo);
+    const start=$("editGuideStart");
+    start.hidden=!free && !guideBusy;
+    start.disabled=guideBusy || !free;
+    start.textContent=guideBusy?"Abrindo edição…":"Começar a editar";
+    $("editGuideClose").disabled=guideBusy;
+    const verb={openVacationDialogBtn:"marcar suas férias",openDayOffDialogBtn:"marcar seu day-off",saveBtn:"salvar alterações"}[guideIntent]||"alterar o planejamento";
+    $("editGuideMessage").textContent=guideError || (guideBusy?"Verificando o acesso à base compartilhada…":
+      free?"A edição está livre. Selecione Começar a editar para "+verb+".":
+      busy?ownerLabel(state.lockInfo)+" está editando o calendário. Você pode continuar consultando. Quando a edição for liberada, o botão aparecerá aqui.":
+      "Este arquivo foi aberto apenas para leitura. Saia da conta e abra a pasta oficial com permissão de gravação para editar.");
+  }
+  function openEditGuide(intent=""){
+    if(!state.sessionActive || state.endingSession || state.accessMode!=="read-only")return;
+    guideIntent=intent;guideError="";refreshEditGuide();
+    if(!$("editGuide").open)$("editGuide").showModal();
+    (editModeIsAvailable()?$("editGuideStart"):$("editGuideClose")).focus();
+    void checkEditAvailability();
+  }
+  async function unlockAndContinue(){
+    if(guideBusy || !editModeIsAvailable())return;
+    const intent=guideIntent;
+    guideBusy=true;guideError="";refreshEditGuide();
+    try {
+      await enterEditMode();
+      if(!canEdit(false)){
+        if(!lockIsActive(state.lockInfo))guideError="Não foi possível confirmar a edição. Verifique a conexão com a pasta oficial e tente novamente.";
+        return;
+      }
+      $("editGuide").close();
+      if(intent==="openVacationDialogBtn" || intent==="openDayOffDialogBtn")openVacationDialog(intent==="openDayOffDialogBtn"?"Day-off":"Férias");
+      if(intent==="saveBtn"){
+        if(state.hasUnsavedChanges)$("saveBtn").click();
+        else setStatus("Edição ativada. Não há alterações pendentes para salvar.");
+      }
+    } finally {guideBusy=false;refreshEditGuide();}
+  }
+  function hubUrl(value){
+    const raw=String(value||"").trim();
+    if(!raw || /[\u0000-\u001f\u007f]/.test(raw)) throw Error("Informe um endereço do HUB.");
+    let url;
+    if(/^[A-Za-z]:[\\/]/.test(raw) || /^\\\\/.test(raw)){
+      const local=raw.replace(/\\/g,"/").replace(/%/g,"%25").replace(/#/g,"%23").replace(/\?/g,"%3F");
+      url=new URL(local.startsWith("//")?"file:"+local:"file:///"+local);
+    }else url=new URL(raw,window.location.href);
+    if(!["https:","http:","file:"].includes(url.protocol) || url.username || url.password ||
+       (url.protocol==="file:" && !/\.html?$/i.test(url.pathname)))throw Error("Use um endereço HTTP/HTTPS ou o caminho de um arquivo .html do HUB.");
+    if(url.href.split("#")[0]===window.location.href.split("#")[0])throw Error("Escolha o HUB, não o próprio calendário.");
+    return url.href;
+  }
+  async function saveHubSettings(event){
+    event.preventDefault();
+    if(hubSaving || !isAdmin() || !canEdit())return;
+    const field=$("hubPath"), feedback=$("hubFeedback"), raw=field.value.trim();
+    try {if(raw)hubUrl(raw);}catch(error){feedback.textContent="Destino inválido. Use um endereço HTTP/HTTPS ou o caminho do HTML do HUB.";field.focus();return;}
+    const previous=sharedConfig, dirty=state.hasUnsavedChanges;
+    if(raw===(previous.hubPath||"")){feedback.textContent="O destino não foi alterado.";return;}
+    hubSaving=true; applyAccessMode();
+    sharedConfig={...previous,hubPath:raw};
+    audit("CONFIGURAR_HUB",{anterior:previous.hubPath||"",destino:raw});
+    const entry=state.audit[0];
+    try {
+      if(!await saveOfficialData({silent:true}))throw Error();
+      field.value=raw; feedback.textContent=raw?"Destino salvo para toda a equipe.":"Destino do HUB removido.";
+    }catch(_){
+      sharedConfig=previous;state.audit=state.audit.filter(item=>item!==entry);state.hasUnsavedChanges=dirty;
+      feedback.textContent="Não foi possível salvar o destino. O endereço anterior foi mantido.";
+    }finally{hubSaving=false;applyAccessMode();}
+  }
+  async function returnToHub(){
+    if(!state.sessionActive || state.endingSession || hubSaving)return;
+    let url;
+    try{url=hubUrl(sharedConfig.hubPath);}catch(_){
+      if(isAdmin()){
+        switchTab("auditoria");switchAuditView("users");
+        $("hubFeedback").textContent=canEdit(false)?"Informe e salve o endereço do HUB.":"Entre em modo de edição para configurar o HUB.";
+        $("hubSettings").scrollIntoView({block:"nearest"});if(canEdit(false))$("hubPath").focus();
+      }else setStatus("O endereço do HUB ainda não está disponível. Solicite a configuração ao administrador.");
+      return;
+    }
+    if(state.vacationSelectionActive && state.vacationDraftStart && !await requestInlineDecision({title:"Voltar ao HUB?",message:"A seleção de datas ainda não foi confirmada e será descartada ao sair.",acceptLabel:"Voltar ao HUB"}))return;
+    await exitAndReleaseAccess(url);
+  }
   function editModeIsAvailable() {
     return state.sessionActive === true &&
       state.accessMode === "read-only" &&
@@ -7138,9 +7261,12 @@ function canEdit(showMessage = true) {
       ".delete-holiday"
     ];
     document.querySelectorAll(mutationSelectors.join(",")).forEach((element) => {
-      element.disabled = !editable;
-      element.setAttribute("aria-disabled", editable ? "false" : "true");
-      element.classList.toggle("access-disabled", !editable);
+      const guided = !editable && state.sessionActive && !state.endingSession && state.accessMode==="read-only" && guidedActions.includes(element.id);
+      element.disabled = !editable && !guided;
+      element.setAttribute("aria-disabled", String(element.disabled));
+      element.classList.toggle("access-disabled",element.disabled);
+      element.classList.toggle("guided-action",guided);
+      if(guided) element.setAttribute("aria-haspopup","dialog"); else element.removeAttribute("aria-haspopup");
     });
     const selectionEnabled = editable && state.vacationSelectionActive;
     document.querySelectorAll(".month-day[data-date], .day-cell[data-date]").forEach((element) => {
@@ -7158,6 +7284,12 @@ function canEdit(showMessage = true) {
     if (editModeLink) { editModeLink.hidden = !editModeIsAvailable(); if (!editModeLink.disabled) editModeLink.textContent = "Começar a editar"; }
     if (badge && state.accessMode === "read-only") badge.textContent = state.lockInfo ? "Você pode consultar enquanto " + ownerLabel(state.lockInfo) + " edita." : "Somente consulta";
     $("adminNavLabel").hidden = !isAdmin();
+    $("guideShortcut").hidden=!(state.sessionActive && state.accessMode==="read-only" && !state.endingSession);
+    $("guideShortcut").textContent=editModeIsAvailable()?"Começar a editar":"Opções de edição";
+    $("hubReturn").hidden=!state.sessionActive;
+    $("hubPath").disabled=!editable || !isAdmin() || hubSaving;
+    $("hubSave").disabled=$("hubPath").disabled;
+    if($("editGuide").open) refreshEditGuide();
     $("dayInspector").hidden = !planning.day || state.tab !== "calendario" || state.vacationSelectionActive;
     const exitButton = $("exitAccessBtn");
     if (exitButton) exitButton.hidden = !state.sessionActive;
@@ -8399,6 +8531,7 @@ function canEdit(showMessage = true) {
       return;
     }
     const view={year:state.year,month:state.month,tab:state.tab};
+    const identity=state.employees.find(person=>person.id===state.currentUser.id);
     const link = $("enterEditModeLink");
     if (link) {
       link.disabled = true;
@@ -8407,12 +8540,22 @@ function canEdit(showMessage = true) {
     try {
       const acquired = await acquireLock(state.workDirHandle, state.fileName);
       if (!acquired) {
+        startReadOnlyWatchTimer();
         applyAccessMode();
         setStatus(readOnlyMessage());
         return;
       }
       const latestFile = await state.fileHandle.getFile();
       await loadDataFile(latestFile);
+      const user=state.employees.find(person=>person.id===state.currentUser.id);
+      if(!user || !identity || user.status!=="Ativo" || user.mustChangePassword || user.passwordHash!==identity.passwordHash){
+        await releaseActiveLock({clearSession:true,keepBase:true});
+        showAccessOverlay("identity");
+        setAccessStatus("O cadastro mudou desde a entrada em consulta. Identifique-se novamente.",true);
+        return;
+      }
+      state.currentUser.role=user.role;
+      if(!isAdmin() && !["calendario","periodos"].includes(view.tab))view.tab="calendario";
       Object.assign(state,view);
       state.currentEmployeeId = state.currentUser.id;
       state.vacationSelectionActive = false;
@@ -8483,6 +8626,9 @@ function canEdit(showMessage = true) {
     state.baseFingerprint = await calculateFingerprint(file, dataBuffer);
     state.baseLoaded = true;
     state.baseMigrationHistory = data.historicoMigracao || null;
+    sharedConfig = data.configuracoes && typeof data.configuracoes==="object" && !Array.isArray(data.configuracoes) ? {...data.configuracoes} : {};
+    $("hubPath").value=typeof sharedConfig.hubPath==="string"?sharedConfig.hubPath:"";
+    $("hubFeedback").textContent="";
     planning.receipt=null; $("bookingReceipt").hidden=true;
 
     const employees = Array.isArray(data.colaboradores) ? data.colaboradores : (Array.isArray(data.employees) ? data.employees : []);
@@ -8556,6 +8702,7 @@ function canEdit(showMessage = true) {
       feriados: state.holidays,
       auditoria: state.audit,
       configuracoes: {
+        ...sharedConfig,
         anosDisponiveis: YEARS,
         tipoDiaPonte: DAY_BRIDGE_TYPE
       },
@@ -8632,6 +8779,17 @@ function canEdit(showMessage = true) {
   }
 
   function bind() {
+    $("guideShortcut").onclick=()=>openEditGuide();
+    guidedActions.forEach(id=>$(id).addEventListener("click",e=>{
+      if(state.sessionActive && state.accessMode==="read-only" && !canEdit(false)){
+        e.preventDefault();e.stopImmediatePropagation();openEditGuide(id);
+      }
+    },true));
+    $("editGuideClose").onclick=()=>$("editGuide").close();
+    $("editGuideStart").onclick=unlockAndContinue;
+    $("editGuide").addEventListener("cancel",event=>{if(guideBusy)event.preventDefault();});
+    $("hubSettings").onsubmit=saveHubSettings;
+    $("hubReturn").onclick=returnToHub;
     interfaceSounds.bind();
     $("backToday").onclick=()=>{navigateCalendarToDate(localTodayIso());render();};
     $("personFocus").oninput=e=>{planning.query=e.target.value.trim();renderCalendar();applyAccessMode();};
